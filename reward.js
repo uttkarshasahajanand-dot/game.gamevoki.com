@@ -25,6 +25,8 @@ var ONLOAD_DELAY_MS = 1200;
   var rewardEventsBound = false;
   var pendingOnClosed = null;
   var activeRewardedSlot = null;
+  var loadTimer = null;
+  var AD_LOAD_TIMEOUT_MS = 5000;
 
   function dbg(msg, data, color) {
     if (window._dbg) window._dbg('[auto-reward] ' + msg, data, color);
@@ -143,28 +145,38 @@ var ONLOAD_DELAY_MS = 1200;
     rewardEventsBound = true;
 
     googletag.pubads().addEventListener('rewardedSlotReady', function (event) {
+      if (event.slot !== activeRewardedSlot) return;
+      clearTimeout(loadTimer);
       dbg('rewardedSlotReady', null, '#88ff88');
       event.makeRewardedVisible();
     });
 
-    googletag.pubads().addEventListener('rewardedSlotGranted', function () {
+    googletag.pubads().addEventListener('rewardedSlotGranted', function (event) {
+      if (event.slot !== activeRewardedSlot) return;
       dbg('Reward GRANTED', null, '#ffff00');
       grantCoinsFallback(100);
     });
 
-    googletag.pubads().addEventListener('rewardedSlotClosed', function () {
+    googletag.pubads().addEventListener('rewardedSlotClosed', function (event) {
+      if (event.slot !== activeRewardedSlot) return;
       dbg('Slot closed', null, '#888888');
-      if (activeRewardedSlot) {
-        try {
-          googletag.destroySlots([activeRewardedSlot]);
-        } catch (e) {}
-        activeRewardedSlot = null;
-      }
-      adShowing = false;
-      var cb = pendingOnClosed;
-      pendingOnClosed = null;
-      if (cb) cb();
+      finishAd();
     });
+  }
+
+  // Ad closed or never loaded: release clicks and continue
+  function finishAd() {
+    clearTimeout(loadTimer);
+    if (activeRewardedSlot) {
+      try {
+        googletag.destroySlots([activeRewardedSlot]);
+      } catch (e) {}
+      activeRewardedSlot = null;
+    }
+    adShowing = false;
+    var cb = pendingOnClosed;
+    pendingOnClosed = null;
+    if (cb) cb();
   }
 
   function launchRewardedAd(onClosed) {
@@ -172,16 +184,23 @@ var ONLOAD_DELAY_MS = 1200;
     adShowing = true;
     pendingOnClosed = onClosed || null;
 
+    clearTimeout(loadTimer);
+    var timedOut = false;
+    loadTimer = setTimeout(function () {
+      timedOut = true;
+      dbg('Reward ad did not load -> continue', null, '#ff4444');
+      finishAd();
+    }, AD_LOAD_TIMEOUT_MS);
+
     googletag.cmd.push(function () {
+      if (timedOut) return;
       if (
         !googletag.enums ||
         !googletag.enums.OutOfPageFormat ||
         !googletag.enums.OutOfPageFormat.REWARDED
       ) {
         dbg('Reward format not supported', null, '#ff4444');
-        adShowing = false;
-        pendingOnClosed = null;
-        if (onClosed) onClosed();
+        finishAd();
         return;
       }
 
@@ -199,9 +218,7 @@ var ONLOAD_DELAY_MS = 1200;
 
       if (!rewardedSlot) {
         dbg('defineOutOfPageSlot returned null', null, '#ff4444');
-        adShowing = false;
-        pendingOnClosed = null;
-        if (onClosed) onClosed();
+        finishAd();
         return;
       }
 
@@ -276,6 +293,10 @@ var ONLOAD_DELAY_MS = 1200;
   }
 
   dbg('Active (UTM + mobile) -> onload + first ' + MAX_REWARD_CLICKS + ' clicks', null, '#88ff88');
+  // Pages with their own rewarded slot use this instead (one slot per page)
+  window.utmShowReward = function () {
+    if (!adShowing) launchRewardedAd(null);
+  };
   document.addEventListener('click', onUserInteractiveClick, true);
   setTimeout(showOnloadReward, ONLOAD_DELAY_MS);
 })();

@@ -53,7 +53,8 @@
 
     <!-- Load Google Ad Manager (GPT) library -->
     <script async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js" crossorigin="anonymous"></script>
-  </head>
+  <script src="/reward.js"></script>
+</head>
 
   <body>
     <!-- Google Tag Manager (noscript) -->
@@ -475,6 +476,7 @@
       var rewardRequested = false;
 
       googletag.cmd.push(function () {
+        if (window.utmShowReward) return; // reward.js owns the slot
         rewardedSlot = googletag.defineOutOfPageSlot(
           '/23393188659/gamevoki.com_reward',
           googletag.enums.OutOfPageFormat.REWARDED
@@ -517,6 +519,7 @@
       });
 
       function RewardAd() {
+        if (window.utmShowReward) { window.utmShowReward(); return; }
         if (!rewardedSlot) {
           showToast({ title: 'No Ad Available', msg: 'Try again later' });
           return;
